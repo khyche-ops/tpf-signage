@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Midland Weather &amp; Alerts</title>
+<style>
+  :root { --navy:#0f2340; --navy-2:#16305a; --red:#c8102e; --gold:#f2b632; --green:#1e9e5a; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; }
+  body {
+    font-family:"Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:linear-gradient(160deg, var(--navy) 0%, var(--navy-2) 100%);
+    color:#fff; display:flex; flex-direction:column; padding:2.2vh 2.2vw 2vh;
+  }
+  header { display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom:0.45vh solid var(--red); padding-bottom:1.4vh; margin-bottom:2vh; }
+  header h1 { font-size:5vh; font-weight:800; }
+  header h1 span { color:var(--gold); }
+  header .clock { text-align:right; font-size:3vh; font-weight:600; }
+  header .clock small { display:block; font-size:1.8vh; opacity:0.7; font-weight:400; }
+
+  #alerts { display:flex; flex-direction:column; gap:1.4vh; margin-bottom:2vh; }
+  .alert { border-radius:1.2vh; padding:1.8vh 1.6vw; display:flex; gap:1.4vw; align-items:center; }
+  .alert .icon { font-size:6vh; line-height:1; }
+  .alert .ev { font-size:4vh; font-weight:900; text-transform:uppercase; letter-spacing:0.02em; }
+  .alert .hl { font-size:2.3vh; margin-top:0.6vh; opacity:0.95; line-height:1.35; }
+  .alert .until { font-size:2.3vh; font-weight:700; margin-top:0.6vh; }
+  .warning { background:var(--red); animation:pulse 2s ease-in-out infinite; }
+  .watch { background:#e46a0c; }
+  .advisory { background:var(--gold); color:var(--navy); }
+  .statement { background:#3a5d8f; }
+  @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(200,16,46,0.7);} 50%{box-shadow:0 0 0 1.2vh rgba(200,16,46,0);} }
+  .clear { background:rgba(30,158,90,0.18); border:0.25vh solid var(--green); color:#c9f2db;
+    padding:1.4vh 1.6vw; font-size:2.8vh; font-weight:700; border-radius:1.2vh; }
+
+  main { flex:1; min-height:0; display:grid; grid-template-columns:34% 1fr; gap:1.6vw; }
+  .now { background:rgba(255,255,255,0.07); border-radius:1.4vh; padding:2.4vh 1.6vw;
+    display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; }
+  .now .lbl { font-size:2.4vh; text-transform:uppercase; letter-spacing:0.1em; opacity:0.7; }
+  .now .temp { font-size:16vh; font-weight:800; line-height:1; margin:1vh 0; }
+  .now .cond { font-size:3.4vh; font-weight:600; }
+  .now .meta { margin-top:2vh; font-size:2.3vh; opacity:0.85; line-height:1.6; }
+  .fc { display:grid; grid-template-columns:repeat(3, 1fr); grid-auto-rows:1fr; gap:1.4vh 1vw; min-height:0; }
+  .day { background:rgba(255,255,255,0.07); border-radius:1.4vh; padding:1.6vh 1vw;
+    display:flex; flex-direction:column; align-items:center; text-align:center; justify-content:center; min-height:0; overflow:hidden; }
+  .day .n { font-size:2.5vh; font-weight:700; color:var(--gold); }
+  .day img { height:8vh; width:8vh; border-radius:1vh; margin:1vh 0; object-fit:cover; }
+  .day .t { font-size:4.4vh; font-weight:800; }
+  .day .t.low { color:#9cc4ff; }
+  .day .s { font-size:2vh; opacity:0.9; margin-top:0.6vh; line-height:1.3; }
+  footer { margin-top:1.4vh; font-size:1.7vh; opacity:0.55; text-align:right; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Midland, TX <span>Weather</span></h1>
+    <div class="clock"><span id="time"></span><small id="date"></small></div>
+  </header>
+  <div id="alerts"><div class="clear">Checking National Weather Service alerts…</div></div>
+  <main>
+    <section class="now">
+      <div class="lbl">Right now</div>
+      <div class="temp" id="temp">--°</div>
+      <div class="cond" id="cond"></div>
+      <div class="meta" id="meta"></div>
+    </section>
+    <section class="fc" id="fc"></section>
+  </main>
+  <footer id="foot">Source: National Weather Service</footer>
+
+<script>
+  // Midland, TX (NWS Midland/Odessa office, grid MAF 123,133; station KMAF)
+  const LAT = 31.9973, LON = -102.0779;
+  const FORECAST_URL = "https://api.weather.gov/gridpoints/MAF/123,133/forecast";
+  const OBS_URL = "https://api.weather.gov/stations/KMAF/observations/latest";
+  const ALERTS_URL = `https://api.weather.gov/alerts/active?point=${LAT},${LON}`;
+  const REFRESH_MIN = 5;
+  const TZ = "America/Chicago";
+
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  const getJSON = url => fetch(url, { headers:{ Accept:"application/geo+json" }, cache:"no-store" })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const fmtTime = iso => new Date(iso).toLocaleString("en-US", { timeZone:TZ, weekday:"short", hour:"numeric", minute:"2-digit" });
+
+  function tick() {
+    const d = new Date();
+    document.getElementById("time").textContent = d.toLocaleTimeString("en-US", { timeZone:TZ, hour:"numeric", minute:"2-digit" });
+    document.getElementById("date").textContent = d.toLocaleDateString("en-US", { timeZone:TZ, weekday:"long", month:"long", day:"numeric" });
+  }
+
+  function alertClass(ev) {
+    const e = ev.toLowerCase();
+    if (e.includes("warning") || e.includes("emergency")) return "warning";
+    if (e.includes("watch")) return "watch";
+    if (e.includes("advisory")) return "advisory";
+    return "statement";
+  }
+  const RANK = { warning:0, watch:1, advisory:2, statement:3 };
+
+  async function loadAlerts() {
+    const box = document.getElementById("alerts");
+    try {
+      const data = await getJSON(ALERTS_URL);
+      const now = Date.now();
+      const list = (data.features || []).map(f => f.properties)
+        .filter(a => a.status === "Actual" && a.messageType !== "Cancel")
+        .filter(a => !a.ends && !a.expires || new Date(a.ends || a.expires).getTime() > now);
+      // one card per event type, most severe first
+      const seen = new Set();
+      const uniq = list.sort((a, b) => RANK[alertClass(a.event)] - RANK[alertClass(b.event)])
+        .filter(a => !seen.has(a.event) && seen.add(a.event)).slice(0, 3);
+      if (!uniq.length) {
+        box.innerHTML = `<div class="clear">✓ No active weather alerts for Midland County</div>`;
+        return;
+      }
+      box.innerHTML = uniq.map(a => {
+        const cls = alertClass(a.event);
+        const until = a.ends || a.expires;
+        return `<div class="alert ${cls}">
+          <div class="icon">⚠</div>
+          <div>
+            <div class="ev">${esc(a.event)}</div>
+            ${a.headline ? `<div class="hl">${esc(a.headline)}</div>` : ""}
+            ${until ? `<div class="until">In effect until ${esc(fmtTime(until))}</div>` : ""}
+          </div></div>`;
+      }).join("");
+    } catch (e) {
+      // keep whatever was showing; note the failure in the footer
+      document.getElementById("foot").textContent = "Source: National Weather Service · alert check failed, retrying";
+    }
+  }
+
+  async function loadNow() {
+    try {
+      const p = (await getJSON(OBS_URL)).properties;
+      const c = p.temperature?.value;
+      if (c != null) document.getElementById("temp").textContent = Math.round(c * 9 / 5 + 32) + "°";
+      document.getElementById("cond").textContent = p.textDescription || "";
+      const bits = [];
+      if (p.windSpeed?.value != null) {
+        const mph = Math.round(p.windSpeed.value * 0.621371);
+        const dirs = ["N","NE","E","SE","S","SW","W","NW"];
+        const dir = p.windDirection?.value != null ? dirs[Math.round(p.windDirection.value / 45) % 8] + " " : "";
+        bits.push(`Wind ${dir}${mph} mph` + (p.windGust?.value ? `, gusts ${Math.round(p.windGust.value * 0.621371)}` : ""));
+      }
+      if (p.relativeHumidity?.value != null) bits.push(`Humidity ${Math.round(p.relativeHumidity.value)}%`);
+      const feels = p.heatIndex?.value ?? p.windChill?.value;
+      if (feels != null) bits.push(`Feels like ${Math.round(feels * 9 / 5 + 32)}°`);
+      document.getElementById("meta").innerHTML = bits.map(esc).join("<br>");
+    } catch (e) { /* keep last values */ }
+  }
+
+  async function loadForecast() {
+    try {
+      const periods = (await getJSON(FORECAST_URL)).properties.periods.slice(0, 6);
+      document.getElementById("fc").innerHTML = periods.map(p => `
+        <div class="day">
+          <div class="n">${esc(p.name)}</div>
+          ${p.icon ? `<img src="${esc(p.icon)}" alt="" onerror="this.remove()">` : ""}
+          <div class="t ${p.isDaytime ? "" : "low"}">${esc(p.temperature)}°</div>
+          <div class="s">${esc(p.shortForecast)}</div>
+        </div>`).join("");
+    } catch (e) { /* keep last values */ }
+  }
+
+  async function refresh() {
+    await Promise.all([loadAlerts(), loadNow(), loadForecast()]);
+    const t = new Date().toLocaleTimeString("en-US", { timeZone:TZ, hour:"numeric", minute:"2-digit" });
+    const foot = document.getElementById("foot");
+    if (!foot.textContent.includes("failed")) foot.textContent = `Source: National Weather Service · updated ${t}`;
+    else foot.textContent = foot.textContent.replace("retrying", `retrying · last try ${t}`);
+  }
+
+  tick(); setInterval(tick, 15000);
+  refresh(); setInterval(() => { document.getElementById("foot").textContent = ""; refresh(); }, REFRESH_MIN * 60000);
+</script>
+</body>
+</html>
