@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TPF Celebrations</title>
+<script>
+/* =====================================================================
+   UPDATE BLOCK — paste new events here when you get a fresh list.
+   type: "B" = birthday, "A" = work anniversary. date: YYYY-MM-DD.
+   The page shows today through the next DAYS_AHEAD days and drops
+   past dates on its own.
+   Source: Tableau Employee Dates Calendar, pulled 2026-12-14.
+   ===================================================================== */
+const DAYS_AHEAD = 14;
+const EVENTS = [
+  { name: "McKinley Crump",    type: "B", date: "2026-12-14" },
+  { name: "Mercedes Ellis",    type: "B", date: "2026-12-14" },
+  { name: "Sadarius Figures",  type: "A", date: "2026-12-14" },
+  { name: "Russell Young",     type: "A", date: "2026-12-15" },
+  { name: "William Johnson",   type: "A", date: "2026-12-15" },
+  { name: "Alexander Cruz",    type: "B", date: "2026-12-16" },
+  { name: "Dylan Fields",      type: "A", date: "2026-12-16" },
+  { name: "Ernesto Hernandez", type: "B", date: "2026-12-19" },
+  { name: "Solomon Lewis",     type: "B", date: "2026-12-20" },
+  { name: "Jason Johnson",     type: "B", date: "2026-12-21" },
+  { name: "James Smith",       type: "B", date: "2026-12-23" },
+  { name: "Santos Lujano",     type: "B", date: "2026-12-23" },
+  { name: "Cesar Martinez",    type: "B", date: "2026-12-25" },
+  { name: "Carlos Zuniga",     type: "B", date: "2026-12-27" },
+  { name: "Susan VanHuss",     type: "A", date: "2026-12-28" }
+];
+/* ========================= end of update block ========================= */
+</script>
+<style>
+  :root { --navy:#0f2340; --navy-2:#16305a; --red:#c8102e; --gold:#f2b632; --ink:#1b2533; --muted:#5b6878; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; }
+  body {
+    font-family:"Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:linear-gradient(160deg, var(--navy) 0%, var(--navy-2) 100%);
+    color:#fff; display:flex; flex-direction:column; padding:2.2vh 2.2vw 2.4vh;
+  }
+  header { display:flex; align-items:flex-end; justify-content:space-between;
+    padding-bottom:1.6vh; border-bottom:0.45vh solid var(--red); margin-bottom:2.2vh; }
+  header h1 { font-size:5.2vh; font-weight:800; }
+  header h1 span { color:var(--gold); }
+  header .range { font-size:2.8vh; font-weight:600; opacity:0.9; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:1.6vw; }
+  .col { background:#fff; color:var(--ink); border-radius:1.4vh; padding:2.2vh 1.8vw;
+    display:flex; flex-direction:column; min-height:0; overflow:hidden; box-shadow:0 0.6vh 2vh rgba(0,0,0,0.25); }
+  .col h2 { font-size:3.4vh; font-weight:800; color:var(--navy); display:flex; align-items:center; gap:1vw;
+    padding-bottom:1.2vh; border-bottom:0.3vh solid #e3e8ef; margin-bottom:1vh; }
+  .col h2 .ic { font-size:4vh; }
+  .list { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .row { display:flex; align-items:center; justify-content:space-between; padding:1.1vh 0.6vw;
+    border-bottom:0.15vh solid #eef1f5; font-size:3vh; }
+  .row .nm { font-weight:700; color:var(--navy); }
+  .row .dt { font-weight:600; color:var(--muted); white-space:nowrap; margin-left:1vw; }
+  .row.today { background:var(--gold); border-radius:1vh; border-bottom-color:transparent; }
+  .row.today .dt { color:var(--navy); font-weight:800; }
+  .empty { color:var(--muted); font-size:2.6vh; font-style:italic; padding:1.4vh 0.6vw; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>TPF <span>Celebrations</span></h1>
+    <div class="range" id="range"></div>
+  </header>
+  <main>
+    <section class="col"><h2><span class="ic">🎂</span>Birthdays</h2><div class="list" id="bday"></div></section>
+    <section class="col"><h2><span class="ic">🏆</span>Work Anniversaries</h2><div class="list" id="anniv"></div></section>
+  </main>
+<script>
+  const TZ = "America/Chicago";
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
+  const addDays = (ymd, n) => { const d = new Date(ymd + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const label = ymd => new Date(ymd + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+  // Shrink row text until the list fits its card.
+  function fit(list) {
+    const rows = list.querySelectorAll(".row");
+    let size = rows.length ? parseFloat(getComputedStyle(rows[0]).fontSize) : 0;
+    const min = window.innerHeight * 0.016;
+    while (list.scrollHeight > list.clientHeight + 1 && size > min) {
+      size -= 1; rows.forEach(r => r.style.fontSize = size + "px");
+    }
+  }
+
+  function render() {
+    const t = todayStr(), end = addDays(t, DAYS_AHEAD);
+    document.getElementById("range").textContent = `${label(t)} – ${label(end)}`;
+    const upcoming = EVENTS.filter(e => e.date >= t && e.date <= end)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+    for (const [id, type, none] of [["bday", "B", "No birthdays in the next two weeks"], ["anniv", "A", "No work anniversaries in the next two weeks"]]) {
+      const list = document.getElementById(id);
+      const items = upcoming.filter(e => e.type === type);
+      list.innerHTML = items.length
+        ? items.map(e => `<div class="row${e.date === t ? " today" : ""}"><span class="nm">${esc(e.name)}</span><span class="dt">${e.date === t ? "Today!" : esc(label(e.date))}</span></div>`).join("")
+        : `<div class="empty">${none}</div>`;
+      fit(list);
+    }
+  }
+  render();
+  window.addEventListener("resize", render);
+  setInterval(render, 30 * 60 * 1000); // re-check the date every 30 minutes
+</script>
+</body>
+</html>
